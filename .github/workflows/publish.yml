@@ -1,0 +1,75 @@
+name: publish
+
+# Publishes the package to PyPI when a version tag such as v0.1.0 is pushed.
+# A plain commit never publishes: a PyPI version can be used once and never
+# replaced, so each release is a deliberate act (push a tag).
+#
+# No PyPI password or token is stored anywhere. PyPI "trusted publishing"
+# trusts this exact repository, this workflow file and the environment
+# "pypi", and gives the job a short-lived key for that one run.
+#
+#   release steps: raise the version in pyproject.toml and
+#   src/cheesedb/__init__.py, merge, then:
+#     git tag v0.1.1 && git push origin v0.1.1
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # Do not publish code that fails its tests.
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: The tag, pyproject.toml and the code agree on one version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re, tomllib
+          tag = os.environ["TAG"]
+          want = tag[1:] if tag.startswith("v") else tag
+          proj = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          code = re.search(r'__version__ = "([^"]+)"', open("src/cheesedb/__init__.py").read()).group(1)
+          print("tag", want, "| pyproject.toml", proj, "| __init__.py", code)
+          if not (want == proj == code):
+              raise SystemExit("version mismatch: the tag, pyproject.toml and __init__.py must all say the same version")
+          PY
+      - run: python -m pip install build==1.3.0
+      - run: python -m build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job with any extra right, and it runs only in the "pypi"
+    # environment (Settings > Environments: deployment tags limited to v*).
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cheesedb/
+    permissions:
+      id-token: write # lets PyPI check who we are; nothing else
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

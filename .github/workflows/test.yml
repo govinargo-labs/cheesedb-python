@@ -13,6 +13,7 @@ on:
   repository_dispatch:
     types: [cheesedb-main-changed]
   workflow_dispatch:
+  workflow_call: # publish.yml runs the tests first
 
 # The jobs only read the code, so the token needs no write access.
 permissions:
