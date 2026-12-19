@@ -2,7 +2,7 @@
 
 A Python client for the [cheesedb](https://github.com/govinargo-labs/cheesedb) server (`cheesedb serve`): memory for AI agents that records where each memory came from, and forgets what a source taught when that source is recalled.
 
-Standard library only, Python 3.9 or newer.
+Standard library only, Python 3.8 or newer.
 
 ## Install
 

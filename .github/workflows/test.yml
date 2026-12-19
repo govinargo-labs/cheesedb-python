@@ -23,8 +23,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.13"] # the oldest we support, and the newest
+        # Ubuntu is pinned: Python 3.8 has no build for the newest Ubuntu image.
+        # Linux covers the oldest Python we support (3.8) and the newest;
+        # macOS (Apple chips) has no Python 3.8 from setup-python, so it starts at 3.9.
+        include:
+          - {os: ubuntu-24.04, python: "3.8"}
+          - {os: ubuntu-24.04, python: "3.13"}
+          - {os: macos-latest, python: "3.9"}
+          - {os: macos-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
