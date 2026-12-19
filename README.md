@@ -6,20 +6,29 @@ Standard library only, Python 3.8 or newer.
 
 ## Install
 
-From this folder:
+This package is only the client. It talks to a running cheesedb server, so you need both.
+
+**1. Install the client** (Python 3.8 or newer):
 
 ```sh
-pip install .
+pip install cheesedb
 ```
 
-## Quick start
-
-Start a server with admin routes on, and create an agent:
+**2. Install the server** (needs [Go](https://go.dev/dl/) 1.26.11 or newer; the program lands in `~/go/bin`, so make sure that folder is on your `PATH`):
 
 ```sh
-cheesedb serve --admin-key ~/.cheesedb/admin.key --init   # prints the admin token once
+go install github.com/govinargo-labs/cheesedb/cmd/cheesedb@latest
+cheesedb version
+```
+
+**3. Start the server.** Run the first command once: it makes the admin key and prints the admin token a single time, so copy it. Then run the second command, and leave it running (it listens on `http://127.0.0.1:7700`):
+
+```sh
+cheesedb serve --admin-key ~/.cheesedb/admin.key --init
 cheesedb serve --admin-key ~/.cheesedb/admin.key
 ```
+
+**4. Use it from Python.** In another terminal, with the admin token from step 3:
 
 ```python
 from cheesedb import Admin, Client
