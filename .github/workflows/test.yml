@@ -1,0 +1,59 @@
+name: test
+
+# Every push to any branch, and every pull request.
+#
+# Also when the cheesedb server repo merges to its main branch: its
+# notify-python workflow sends the event "cheesedb-main-changed" with the
+# merged commit in client_payload.sha, and the tests then run against that
+# exact server code. (GitHub runs this kind of event only from this repo's
+# default branch.) workflow_dispatch runs it by hand from the Actions tab.
+on:
+  push:
+  pull_request:
+  repository_dispatch:
+    types: [cheesedb-main-changed]
+  workflow_dispatch:
+
+# The jobs only read the code, so the token needs no write access.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.13"] # the oldest we support, and the newest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cheesedb-python
+          persist-credentials: false
+      # The tests start a real `cheesedb serve`, so they need the server's
+      # code. This is the public cheesedb repo, built with Go below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: govinargo-labs/cheesedb
+          path: cheesedb
+          persist-credentials: false
+          # The commit the server repo just merged, or its main branch
+          # for pushes, pull requests and manual runs here.
+          ref: ${{ github.event.client_payload.sha || 'main' }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cheesedb/go.mod
+          cache: false # no dependencies, so no go.sum to key a cache on
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests
+        working-directory: cheesedb-python
+        env:
+          CHEESEDB_REPO: ${{ github.workspace }}/cheesedb
+        run: python -I -m unittest discover -s tests -v
+      - name: The package builds and installs
+        working-directory: cheesedb-python
+        run: python -m pip install . && python -I -c "import cheesedb; print(cheesedb.__version__)"
