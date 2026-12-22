@@ -28,7 +28,8 @@ When = Union[str, datetime.datetime]  # "7d", "2025-06-01", RFC 3339, or a datet
 TTL = Union[str, datetime.timedelta]  # "30d", "12h", "90m", or a timedelta
 
 MODES = ("fair", "strict")
-REASONS = ("untrusted", "erase")
+ACTIONS = ("retract", "retract_and_erase")
+KINDS = ("memory", "summary", "update", "duplicate")
 
 
 # ----- results ---------------------------------------------------------------
@@ -53,6 +54,8 @@ class Item:
     hidden_parents: int = 0  # parents a scoped client cannot see
     recalled_because: Optional[ID] = None  # the lot or memory named as the reason for a recall
     withheld: bool = False  # recalled: its text may still be on disk, but the server does not hand it out
+    outdated_record: Optional[ID] = None  # the record that hides this memory as outdated; recall it to undo
+    outdated_by: Optional[ID] = None  # the newer memory that replaced it (None if retired)
 
     @property
     def text(self) -> Optional[str]:
@@ -317,24 +320,45 @@ class Client:
         body.update(_content(data))
         return int(self._call("POST", "/v1/lots", body)["id"])
 
-    def remember(self, text: Union[str, bytes], legs: Sequence[Leg], summary: bool = False) -> ID:
+    def remember(self, text: Union[str, bytes], legs: Sequence[Leg], kind: str = "memory",
+                 replaces: Sequence[ID] = ()) -> ID:
         """Store a memory learned from legs and return its id.
 
         Each leg is one independent way it was learned and lists the ids it
         needs, all of them alive: [[1], [2]] means "from 1, or from 2";
-        [[4, 5]] means "from 4 and 5 together". A summary takes its
-        sources as one leg.
+        [[4, 5]] means "from 4 and 5 together".
+
+        kind says what the memory is:
+          "memory"     a plain new fact (the default).
+          "summary"    stands on all its sources, given as one leg.
+          "update"     newer than the memories in replaces.
+          "duplicate"  the same fact as the memories in replaces, from a new
+                       source.
+        replaces goes only with "update" and "duplicate", and they need it:
+        the older memories leave active() and search but are kept, nothing
+        built on them dies, get() shows outdated_record and outdated_by, and
+        they come back if this memory is recalled, or if outdated_record is
+        recalled ("retract"). An update stands on its own legs only. A
+        duplicate also stands on each older memory, so the fact stays while
+        its new source or any older memory is alive.
         """
+        _check(kind, KINDS, "kind")
+        if kind in ("update", "duplicate") and not replaces:
+            raise ValueError('kind "%s" needs replaces, the ids of the older memories, e.g. replaces=[56]' % kind)
+        if kind in ("memory", "summary") and replaces:
+            raise ValueError('replaces only goes with kind "update" or "duplicate", not "%s"' % kind)
         body: Dict[str, Any] = _content(text)
         body["legs"] = [[int(i) for i in leg] for leg in legs]
-        if summary:
-            body["summary"] = True
+        if kind != "memory":
+            body["kind"] = kind
+        if replaces:
+            body["replaces"] = [int(i) for i in replaces]
         return int(self._call("POST", "/v1/memories", body)["id"])
 
     def summarize(self, text: Union[str, bytes], sources: Sequence[ID]) -> ID:
         """Store a summary of sources (Agent.Summarize). Recalling any one of
         them removes it, and recall() then lists it under rewrite."""
-        return self.remember(text, [list(sources)], summary=True)
+        return self.remember(text, [list(sources)], kind="summary")
 
     # -- reading
 
@@ -354,6 +378,8 @@ class Client:
             expired=bool(d.get("expired", False)), hidden_parents=int(d.get("hidden_parents", 0)),
             recalled_because=(int(d["recalled_because"]) if d.get("recalled_because") else None),
             withheld=bool(d.get("withheld", False)),
+            outdated_record=(int(d["outdated_record"]) if d.get("outdated_record") else None),
+            outdated_by=(int(d["outdated_by"]) if d.get("outdated_by") else None),
         )
 
     def list_memories(self, *, limit: Optional[int] = None, before: Optional[ID] = None,
@@ -392,14 +418,16 @@ class Client:
 
     preview = would_recall
 
-    def recall(self, id: ID, mode: str, reason: str, *, because: Optional[ID] = None,
+    def recall(self, id: ID, mode: str, action: str, *, because: Optional[ID] = None,
                expect: Optional[RecallResult] = None) -> RecallResult:
         """Recall a lot or memory, for good: there is no undo.
 
         mode "fair" removes what has no other living way it was learned;
         "strict" removes everything with id anywhere in its ancestry.
-        reason "erase" also erases the text from disk; "untrusted" keeps it
-        (Compact erases it later). Neither has a default, on purpose.
+        action "retract_and_erase" also erases the text from disk; "retract"
+        keeps it hidden (Compact erases it later). Neither has a default, on
+        purpose. Recalling an outdated record (Item.outdated_record) with
+        "retract" undoes an update or duplicate and removes nothing.
 
         because: the id of a live lot or memory that shows why this was
         wrong (for example the user's correction, added with add_lot). It is
@@ -411,8 +439,8 @@ class Client:
         is raised with code "changed". Use it when a person approved a preview.
         """
         _check(mode, MODES, "mode")
-        _check(reason, REASONS, "reason")
-        body: Dict[str, Any] = {"id": int(id), "mode": mode, "reason": reason}
+        _check(action, ACTIONS, "action")
+        body: Dict[str, Any] = {"id": int(id), "mode": mode, "action": action}
         if because is not None:
             body["because"] = int(because)
         if expect is not None:

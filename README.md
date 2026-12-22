@@ -6,7 +6,7 @@ Standard library only, Python 3.8 or newer.
 
 ## Install
 
-This package is only the client. It talks to a running cheesedb server, so you need both.
+This package is only the client. It talks to a running cheesedb server, so you need both. Client 0.2 needs a server newer than v0.7.0 (recall takes `action`, `remember` takes `kind` and `replaces`); with v0.7.0, use client 0.1.2.
 
 **1. Install the client** (Python 3.8 or newer):
 
@@ -43,15 +43,15 @@ m2 = db.remember("Spice Garden's satay has no peanuts", [[page]])
 safe = db.remember("The satay at Spice Garden is safe for the user", [[m1, m2]])
 
 print(db.would_recall(page, "fair").removed)   # [m2, safe]: nothing removed yet
-db.recall(page, "fair", "erase")               # the page was wrong: gone, text erased
+db.recall(page, "fair", "retract_and_erase")   # the page was wrong: gone, text erased
 print(db.active())                             # [m1]
 ```
 
 ## What it covers
 
-- **Writing:** `add_lot`, `remember` (legs: `[[1], [2]]` means "from 1, or from 2"; `[[4, 5]]` means "from 4 and 5 together"), `summarize`.
+- **Writing:** `add_lot`, `remember` (legs: `[[1], [2]]` means "from 1, or from 2"; `[[4, 5]]` means "from 4 and 5 together"), `summarize`. `remember(text, legs, kind, replaces=[old])` takes a `kind`: `"memory"` (default), `"summary"`, `"update"` or `"duplicate"`. An update (newer) or a duplicate (the same fact, from a new source) hides the older memories in `replaces`: they leave `active` and search but stay alive and readable (`get(old).outdated_by`), and recalling `get(old).outdated_record` with `"retract"` brings them back. A duplicate also stands on the old memories, so the fact stays while its new source or any old memory is alive.
 - **Reading:** `get` (an `Item`), `active` (all live memory ids, newest first), `list_memories` (one page). Both filter on `since`, `until`, `source_type` and `from_id`.
-- **Recall:** `would_recall` / `preview`, then `recall(id, mode, reason)`. Mode (`"fair"` or `"strict"`) and reason (`"untrusted"` or `"erase"`) have no default: a recall cannot be undone. Optional: `because=<id>` keeps the reason (a lot or memory, such as the user's correction; `get(id).recalled_because` returns it), and `expect=<the preview>` makes the recall refuse with `Conflict` (code `changed`) if more would now be removed than the person saw.
+- **Recall:** `would_recall` / `preview`, then `recall(id, mode, action)`. Mode (`"fair"` or `"strict"`) and action (`"retract"`: text kept hidden until `compact`, or `"retract_and_erase"`: text deleted now) have no default: a recall cannot be undone. Optional: `because=<id>` keeps the reason (a lot or memory, such as the user's correction; `get(id).recalled_because` returns it), and `expect=<the preview>` makes the recall refuse with `Conflict` (code `changed`) if more would now be removed than the person saw.
 - **Scopes and expiry:** `db.scoped("customers/acme", cite=["policies"])` and `db.with_ttl("30d")` return limited copies of a client. `create_scope`, `scopes`, `erase_scope`, `expire`.
 - **Vector search:** `create_index`, `embed`, `search`, `indexes`, `drop_index`, `verify_index`. You supply the vectors from your own embedding model; the server never calls a model. `search` returns the hits with `.typical` (the median score), so you can tell a hit that stands out from the closest of many unrelated ones.
 - **Upkeep:** `compact`, `verify`, `report`, `health`. Agents: `Admin.create_agent`, `Admin.delete_agent`.
@@ -63,6 +63,7 @@ Errors from the server raise `CheesedbError` with `.code` (such as `"unknown_id"
 - **TLS.** Plain `http://` is accepted only for `localhost`, `127.0.0.1` and `::1`, as on the server. For a server started with `--tls-auto <folder>`, pass its certificate: `Client("https://host:7700", token, ca_file="<folder>/tls.crt")`.
 - **The token** is never part of `repr()` or an error message. The client ignores `HTTP(S)_PROXY` settings and refuses redirects, so the token goes only to the server you named.
 - **Scopes are filters, not permissions:** the agent's token still opens the whole agent.
+- **No poisoning check on this path.** The optional check for instructions aimed at an AI (ask the person before storing flagged text) runs in the `cheesedb mcp` tools and `cheesedb remember`, not in the server's HTTP API, so `add_lot` and `remember` from this client are never checked. See the [cheesedb README](https://github.com/govinargo-labs/cheesedb#optional-ask-before-storing-poisoned-text).
 
 See the [cheesedb README](https://github.com/govinargo-labs/cheesedb#readme) for the concepts, guarantees and limits.
 

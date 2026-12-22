@@ -142,7 +142,7 @@ class TestPeanutStory(ServerTest):
 
         # The page was wrong: recall it and erase its text.
         preview = c.preview(page, "fair")
-        res = c.recall(page, "fair", "erase")
+        res = c.recall(page, "fair", "retract_and_erase")
         self.assertEqual(sorted(res.removed), sorted(preview.removed))
         self.assertEqual(sorted(res.removed), [m_sauce, m_safe])
         self.assertEqual(c.active(), [m_allergic])
@@ -180,10 +180,10 @@ class TestPeanutStory(ServerTest):
         page = c.add_lot("web_page", "satay is peanut-free")
         m = c.remember("satay is safe", [[page]])
         fix = c.add_lot("user_message", "the page was out of date")
-        c.recall(page, "fair", "untrusted", because=fix)
+        c.recall(page, "fair", "retract", because=fix)
         it = c.get(page)
         self.assertEqual(it.recalled_because, fix)
-        self.assertTrue(it.withheld)  # untrusted keeps the bytes on disk, the server does not hand them out
+        self.assertTrue(it.withheld)  # retract keeps the bytes on disk, the server does not hand them out
         self.assertIsNone(it.text)
         self.assertEqual(c.get(m).recalled_because, None)  # only the recalled target carries a reason
         self.assertIsNone(c.get(fix).recalled_because)
@@ -198,11 +198,11 @@ class TestPeanutStory(ServerTest):
         # Something new comes to depend on the item after the preview was shown.
         m2 = c.remember("also from a", [[a]])
         with self.assertRaises(Conflict) as cm:
-            c.recall(a, "fair", "erase", expect=preview)
+            c.recall(a, "fair", "retract_and_erase", expect=preview)
         self.assertEqual(cm.exception.code, "changed")
         self.assertTrue(c.get(a).alive)  # nothing was removed
         self.assertEqual(sorted(c.active()), [m1, m2])
-        res = c.recall(a, "fair", "erase", expect=c.would_recall(a, "fair"))
+        res = c.recall(a, "fair", "retract_and_erase", expect=c.would_recall(a, "fair"))
         self.assertEqual(sorted(res.removed), [m1, m2])
 
     def test_summary_rewrite(self):
@@ -210,9 +210,52 @@ class TestPeanutStory(ServerTest):
         a, b, d = (c.add_lot("note", t) for t in ("a", "b", "d"))
         s = c.summarize("a, b and d", [a, b, d])
         self.assertEqual(c.get(s).role, "summary")
-        res = c.recall(b, "fair", "untrusted")
+        res = c.recall(b, "fair", "retract")
         self.assertEqual(res.removed, [s])
         self.assertEqual(res.rewrite, [cheesedb.Rewrite(s, [a, d])])
+
+    def test_replaces(self):
+        c = self.server.agent("replaces")
+        note = c.add_lot("note", "status")
+        old = c.remember("not built", [[note]])
+        new = c.remember("built", [[note]], "update", replaces=[old])
+        self.assertEqual(c.active(), [new])
+        it = c.get(old)
+        self.assertTrue(it.alive)
+        self.assertEqual((it.outdated_by, it.text), (new, "not built"))
+        with self.assertRaises(BadRequest):
+            c.remember("again", [[note]], "update", replaces=[note])  # a lot, not a memory
+        self.assertEqual(c.recall(it.outdated_record, "fair", "retract").removed, [])  # undo
+        self.assertEqual(sorted(c.active()), [old, new])
+        self.assertIsNone(c.get(old).outdated_record)
+        with self.assertRaises(ValueError):
+            c.recall(old, "fair", "erase")  # the old name
+
+
+    def test_duplicate(self):
+        c = self.server.agent("duplicate")
+        email = c.add_lot("email", "Tuesday")
+        chat = c.add_lot("chat", "see you Tuesday")
+        old = c.remember("meeting is Tuesday", [[email]])
+        new = c.remember("meeting is Tuesday", [[chat]], "duplicate", replaces=[old])
+        self.assertEqual(c.active(), [new])
+        self.assertEqual(c.get(old).outdated_by, new)
+        # the new memory also stands on the old one: recalling its own source keeps it
+        c.recall(chat, "fair", "retract")
+        self.assertEqual(c.active(), [new])
+        self.assertTrue(c.get(old).alive)
+        c.recall(email, "fair", "retract")
+        self.assertEqual(c.active(), [])
+
+    def test_kind_checked_before_sending(self):
+        c = self.server.agent("kinds")
+        note = c.add_lot("note", "x")
+        old = c.remember("old", [[note]])
+        for kwargs in ({"kind": "update"}, {"kind": "duplicate"}, {"replaces": [old]},
+                       {"kind": "summary", "replaces": [old]}, {"kind": "merge", "replaces": [old]}):
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                c.remember("x", [[note]], **kwargs)
+        self.assertEqual(c.active(), [old])
 
 
 class TestScopesAndTTL(ServerTest):
@@ -275,7 +318,7 @@ class TestIndex(ServerTest):
         self.assertIsNotNone(hits.typical)
         self.assertEqual(hits.typical.rows, 2)
         self.assertEqual([(i.name, i.dims, i.vectors) for i in c.indexes()], [("v", 3, 2)])
-        c.recall(lot1, "fair", "erase")
+        c.recall(lot1, "fair", "retract_and_erase")
         self.assertEqual([h.id for h in c.search("v", [1, 0, 0], k=2)], [m2])
         self.assertEqual(len(c.verify_index("v")), 64)
         with self.assertRaises(NotFound) as cm:
