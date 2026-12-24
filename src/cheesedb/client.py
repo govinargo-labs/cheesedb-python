@@ -338,9 +338,7 @@ class Client:
         the older memories leave active() and search but are kept, nothing
         built on them dies, get() shows outdated_record and outdated_by, and
         they come back if this memory is recalled, or if outdated_record is
-        recalled ("retract"). An update stands on its own legs only. A
-        duplicate also stands on each older memory, so the fact stays while
-        its new source or any older memory is alive.
+        recalled ("retract"). Both kinds stand on their own legs only.
         """
         _check(kind, KINDS, "kind")
         if kind in ("update", "duplicate") and not replaces:
