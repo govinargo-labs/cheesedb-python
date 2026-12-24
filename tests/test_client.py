@@ -349,6 +349,12 @@ class TestErrors(ServerTest):
         with self.assertRaises(Unauthorized):
             Client(self.server.url, tok).report()
 
+    def test_guard_codes(self):
+        from cheesedb.errors import error_for
+        self.assertIsInstance(error_for("guard_unavailable", 503, "m"), cheesedb.Unavailable)
+        self.assertIsInstance(error_for("not_replaced", 409, "m"), cheesedb.Conflict)
+        self.assertEqual(error_for("flagged", 422, "m").code, "flagged")
+
     def test_token_stays_private(self):
         tok = "ab" * 32
         c = Client(self.server.url, tok).scoped("x")
