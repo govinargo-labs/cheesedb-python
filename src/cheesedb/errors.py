@@ -49,7 +49,10 @@ class NotFound(CheesedbError):
 
 class Conflict(CheesedbError):
     """409: dead_parent, recalled, scope_exists, scope_link, index_exists,
-    agent_exists, agent_in_use or clock."""
+    agent_exists, agent_in_use, clock, changed or not_replaced.
+
+    not_replaced: another call replaced the older memory first. The new
+    memory is saved (the message names its id), so do not send it again."""
 
 
 class TooLarge(CheesedbError):
@@ -69,8 +72,9 @@ class Busy(CheesedbError):
 
 
 class Unavailable(CheesedbError):
-    """503 broken or shutting_down: the agent's log refuses writes until the
-    server reopens it, or the server is stopping."""
+    """503 broken, shutting_down or guard_unavailable: the agent's log refuses
+    writes until the server reopens it, the server is stopping, or the
+    poisoning check (serve --guard) cannot answer, so it stored nothing."""
 
 
 class ServerError(CheesedbError):
@@ -84,6 +88,7 @@ _BY_CODE = {
     "busy": Busy,
     "broken": Unavailable,
     "shutting_down": Unavailable,
+    "guard_unavailable": Unavailable,
 }
 
 _BY_STATUS = {

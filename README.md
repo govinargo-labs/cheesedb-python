@@ -6,7 +6,9 @@ Standard library only, Python 3.8 or newer.
 
 ## Install
 
-This package is only the client. It talks to a running cheesedb server, so you need both. Client 0.2 needs a server newer than v0.7.0 (recall takes `action`, `remember` takes `kind` and `replaces`); with v0.7.0, use client 0.1.2.
+This package is only the client. It talks to a running cheesedb server, so you need both. Client 0.2 needs server v0.8.0 or newer; with v0.7.0, use client 0.1.1 (`pip install cheesedb==0.1.1`).
+
+**Coming from client 0.1?** Two calls changed: `recall` takes an action, `"retract"` (was `"untrusted"`) or `"retract_and_erase"` (was `"erase"`), and `remember(..., summary=True)` is now `kind="summary"`.
 
 **1. Install the client** (Python 3.8 or newer):
 
@@ -14,7 +16,7 @@ This package is only the client. It talks to a running cheesedb server, so you n
 pip install cheesedb
 ```
 
-**2. Install the server** (needs [Go](https://go.dev/dl/) 1.26.11 or newer; the program lands in `~/go/bin`, so make sure that folder is on your `PATH`):
+**2. Install the server** (needs [Go](https://go.dev/dl/) 1.26.12 or newer; the program lands in `~/go/bin`, so make sure that folder is on your `PATH`):
 
 ```sh
 go install github.com/govinargo-labs/cheesedb/cmd/cheesedb@latest
@@ -63,7 +65,7 @@ Errors from the server raise `CheesedbError` with `.code` (such as `"unknown_id"
 - **TLS.** Plain `http://` is accepted only for `localhost`, `127.0.0.1` and `::1`, as on the server. For a server started with `--tls-auto <folder>`, pass its certificate: `Client("https://host:7700", token, ca_file="<folder>/tls.crt")`.
 - **The token** is never part of `repr()` or an error message. The client ignores `HTTP(S)_PROXY` settings and refuses redirects, so the token goes only to the server you named.
 - **Scopes are filters, not permissions:** the agent's token still opens the whole agent.
-- **No poisoning check on this path.** The optional check for instructions aimed at an AI (ask the person before storing flagged text) runs in the `cheesedb mcp` tools and `cheesedb remember`, not in the server's HTTP API, so `add_lot` and `remember` from this client are never checked. See the [cheesedb README](https://github.com/govinargo-labs/cheesedb#optional-ask-before-storing-poisoned-text).
+- **Poisoning check: off unless the server is started with `--guard`.** Then every `add_lot` and `remember` is checked for instructions aimed at an AI. A flagged text is refused (`CheesedbError`, code `"flagged"`), with no override. While the check cannot answer, nothing is stored and `Unavailable` is raised (code `"guard_unavailable"`). Without `--guard`, nothing from this client is checked. See the [cheesedb README](https://github.com/govinargo-labs/cheesedb#optional-ask-before-storing-poisoned-text).
 
 See the [cheesedb README](https://github.com/govinargo-labs/cheesedb#readme) for the concepts, guarantees and limits.
 
