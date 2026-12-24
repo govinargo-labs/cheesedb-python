@@ -240,10 +240,9 @@ class TestPeanutStory(ServerTest):
         new = c.remember("meeting is Tuesday", [[chat]], "duplicate", replaces=[old])
         self.assertEqual(c.active(), [new])
         self.assertEqual(c.get(old).outdated_by, new)
-        # the new memory also stands on the old one: recalling its own source keeps it
+        # the new memory stands on its own source only: recalling it shows the old one again
         c.recall(chat, "fair", "retract")
-        self.assertEqual(c.active(), [new])
-        self.assertTrue(c.get(old).alive)
+        self.assertEqual(c.active(), [old])
         c.recall(email, "fair", "retract")
         self.assertEqual(c.active(), [])
 
